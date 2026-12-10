@@ -15,6 +15,9 @@ export const dynamic = 'force-dynamic';
  */
 
 const GRID_STEP_DEFAULT = 5; // degrees — see design spec (free-tier budget)
+// Only these steps are accepted. Arbitrary floats would each create a new cache key
+// and trigger a full Open-Meteo rebuild (hundreds of upstream requests) + new files.
+const ALLOWED_STEPS = [1, 2, 5, 10, 20] as const;
 const TTL_MS = 6 * 60 * 60 * 1000; // 6h
 const BATCH = 100; // coords per Open-Meteo request
 const CONCURRENCY = 6; // parallel Open-Meteo requests
@@ -184,9 +187,15 @@ async function build(step: number): Promise<TempPayload> {
   };
 }
 
+/**
+ * Snap a requested grid step to the nearest allowed value (1, 2, 5, 10, 20).
+ * Missing/invalid/out-of-range input falls back to the default. This bounds the
+ * number of distinct cache keys (and upstream rebuilds) to ALLOWED_STEPS.length.
+ */
 export function clampStep(raw: string | null): number {
   const n = Number(raw);
-  return Number.isFinite(n) && n >= 1 && n <= 20 ? n : GRID_STEP_DEFAULT;
+  if (raw === null || raw === '' || !Number.isFinite(n) || n < 1 || n > 20) return GRID_STEP_DEFAULT;
+  return ALLOWED_STEPS.reduce((best, s) => (Math.abs(s - n) < Math.abs(best - n) ? s : best), ALLOWED_STEPS[0]);
 }
 
 /**
